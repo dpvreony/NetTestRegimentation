@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -481,72 +482,14 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
                 ctorDeclaration,
                 namedTypeSymbol);
 
+            ctorDeclaration = GenerateGetInstanceMethod(
+                ctorDeclaration,
+                namedTypeSymbol,
+                parameters);
+
             if (nullableParameters.Length > 0)
             {
-                // Generate a theory method that forwards to EnsureThrowsArgumentNullException
-                var theoryAttr = SyntaxFactory.AttributeList(
-                    SyntaxFactory.SingletonSeparatedList(
-                        SyntaxFactory.Attribute(SyntaxFactory.ParseName("global::Xunit.Theory"))));
-
-                // Build the ClassData attribute pointing to the generated TheoryData type.
-                var rootNamespace = namedTypeSymbol.ContainingAssembly.Name;
-                var containingNs = namedTypeSymbol.ContainingNamespace?.ToString() ?? string.Empty;
-                var subSuffix = containingNs.StartsWith(rootNamespace, StringComparison.Ordinal)
-                    ? containingNs.Substring(rootNamespace.Length)
-                    : containingNs;
-
-                var dataNamespace = rootNamespace + ".TheoryData" + subSuffix;
-                var classDataTypeName = $"ThrowsArgumentNullExceptionTheoryData";
-
-                var classDataAttr = SyntaxFactory.AttributeList(
-                    SyntaxFactory.SingletonSeparatedList(
-                        SyntaxFactory.Attribute(
-                                SyntaxFactory.ParseName("global::Xunit.ClassData"))
-                            .WithArgumentList(
-                                SyntaxFactory.AttributeArgumentList(
-                                    SyntaxFactory.SingletonSeparatedList(
-                                        SyntaxFactory.AttributeArgument(
-                                            SyntaxFactory.TypeOfExpression(
-                                                SyntaxFactory.ParseTypeName(classDataTypeName))))))));
-
-                // Build parameters matching the constructor parameters, fully-qualified types
-                var methodParams = new List<ParameterSyntax>();
-                var invocationArgs = new List<ArgumentSyntax>();
-                foreach (var p in parameters)
-                {
-                    var fqType = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    var param = SyntaxFactory.Parameter(SyntaxFactory.Identifier(p.Name))
-                        .WithType(SyntaxFactory.ParseTypeName(fqType));
-                    methodParams.Add(param);
-
-                    invocationArgs.Add(SyntaxFactory.Argument(SyntaxFactory.IdentifierName(p.Name)));
-                }
-
-                // Add the expected parameter name for the thrown exception as the last argument
-                var expectedParamNameParam = SyntaxFactory.Parameter(SyntaxFactory.Identifier("expectedParameterNameForException"))
-                    .WithType(SyntaxFactory.ParseTypeName("global::System.String"));
-                methodParams.Add(expectedParamNameParam);
-                invocationArgs.Add(SyntaxFactory.Argument(SyntaxFactory.IdentifierName("expectedParameterNameForException")));
-
-                var parameterList = SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(methodParams));
-
-                var invocation = SyntaxFactory.ExpressionStatement(
-                    SyntaxFactory.InvocationExpression(
-                        SyntaxFactory.MemberAccessExpression(
-                            SyntaxKind.SimpleMemberAccessExpression,
-                            SyntaxFactory.ThisExpression(),
-                            SyntaxFactory.IdentifierName("EnsureThrowsArgumentNullException")),
-                        SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(invocationArgs))));
-
-                var methodDecl = SyntaxFactory.MethodDeclaration(
-                        SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.VoidKeyword)),
-                        SyntaxFactory.Identifier("ThrowsArgumentNullException"))
-                    .WithAttributeLists(SyntaxFactory.List(new[] { theoryAttr, classDataAttr }))
-                    .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword)))
-                    .WithParameterList(parameterList)
-                    .WithBody(SyntaxFactory.Block(invocation));
-
-                ctorDeclaration = ctorDeclaration.AddMembers(methodDecl);
+                ctorDeclaration = GenerateThrowsArgumentExceptionMethod(namedTypeSymbol, parameters, ctorDeclaration);
             }
 
             if (nullableParameters.Length > 0)
@@ -564,6 +507,186 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
             // TODO: add returns instance test
             // TODO: add null reference exception tests
             return classDeclaration;
+        }
+
+        private static ClassDeclarationSyntax GenerateThrowsArgumentExceptionMethod(
+            INamedTypeSymbol namedTypeSymbol,
+            ImmutableArray<IParameterSymbol> parameters,
+            ClassDeclarationSyntax ctorDeclaration)
+        {
+            // Generate a theory method that forwards to EnsureThrowsArgumentNullException
+            var theoryAttr = SyntaxFactory.AttributeList(
+                SyntaxFactory.SingletonSeparatedList(
+                    SyntaxFactory.Attribute(SyntaxFactory.ParseName("global::Xunit.Theory"))));
+
+            // Build the ClassData attribute pointing to the generated TheoryData type.
+            var rootNamespace = namedTypeSymbol.ContainingAssembly.Name;
+            var containingNs = namedTypeSymbol.ContainingNamespace?.ToString() ?? string.Empty;
+            var subSuffix = containingNs.StartsWith(rootNamespace, StringComparison.Ordinal)
+                ? containingNs.Substring(rootNamespace.Length)
+                : containingNs;
+
+            var dataNamespace = rootNamespace + ".TheoryData" + subSuffix;
+            var classDataTypeName = $"ThrowsArgumentNullExceptionTheoryData";
+
+            var classDataAttr = SyntaxFactory.AttributeList(
+                SyntaxFactory.SingletonSeparatedList(
+                    SyntaxFactory.Attribute(
+                            SyntaxFactory.ParseName("global::Xunit.ClassData"))
+                        .WithArgumentList(
+                            SyntaxFactory.AttributeArgumentList(
+                                SyntaxFactory.SingletonSeparatedList(
+                                    SyntaxFactory.AttributeArgument(
+                                        SyntaxFactory.TypeOfExpression(
+                                            SyntaxFactory.ParseTypeName(classDataTypeName))))))));
+
+            // Build parameters matching the constructor parameters, fully-qualified types
+            var methodParams = new List<ParameterSyntax>();
+            foreach (var p in parameters)
+            {
+                var fqType = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var param = SyntaxFactory.Parameter(SyntaxFactory.Identifier(p.Name))
+                    .WithType(SyntaxFactory.ParseTypeName(fqType));
+                methodParams.Add(param);
+            }
+
+            // Add the expected parameter name for the thrown exception as the last argument
+            var expectedParamNameParam = SyntaxFactory.Parameter(SyntaxFactory.Identifier("expectedParameterNameForException"))
+                .WithType(SyntaxFactory.ParseTypeName("global::System.String"));
+            methodParams.Add(expectedParamNameParam);
+
+            var isDisposableType = namedTypeSymbol.AllInterfaces.Any(i => i.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.IDisposable");
+            var instanceCreation = SyntaxFactory.ObjectCreationExpression(
+                    SyntaxFactory.ParseTypeName(namedTypeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))
+                .WithArgumentList(
+                    SyntaxFactory.ArgumentList(
+                        SyntaxFactory.SeparatedList(parameters.Select(p =>
+                            SyntaxFactory.Argument(SyntaxFactory.IdentifierName(p.Name))))));
+            var instanceDeclaration = SyntaxFactory.VariableDeclaration(SyntaxFactory.IdentifierName("var"))
+                .WithVariables(
+                    SyntaxFactory.SingletonSeparatedList(
+                        SyntaxFactory.VariableDeclarator(SyntaxFactory.Identifier("instance"))
+                            .WithInitializer(SyntaxFactory.EqualsValueClause(instanceCreation))));
+            StatementSyntax instanceCreationStatement = isDisposableType
+                ? SyntaxFactory.UsingStatement(
+                    instanceDeclaration,
+                    expression: null,
+                    SyntaxFactory.Block())
+                : SyntaxFactory.ExpressionStatement(
+                    SyntaxFactory.AssignmentExpression(
+                        SyntaxKind.SimpleAssignmentExpression,
+                        SyntaxFactory.IdentifierName("_"),
+                        instanceCreation));
+            var constructionAction = SyntaxFactory.ParenthesizedLambdaExpression()
+                .WithBlock(SyntaxFactory.Block(instanceCreationStatement));
+            var exceptionAssertion = SyntaxFactory.InvocationExpression(
+                SyntaxFactory.ParseExpression("global::Xunit.Assert.Throws<global::System.ArgumentNullException>"),
+                SyntaxFactory.ArgumentList(
+                    SyntaxFactory.SingletonSeparatedList(
+                        SyntaxFactory.Argument(constructionAction))));
+            var exceptionDeclaration = SyntaxFactory.LocalDeclarationStatement(
+                SyntaxFactory.VariableDeclaration(SyntaxFactory.IdentifierName("var"))
+                    .WithVariables(
+                        SyntaxFactory.SingletonSeparatedList(
+                            SyntaxFactory.VariableDeclarator(SyntaxFactory.Identifier("exception"))
+                                .WithInitializer(SyntaxFactory.EqualsValueClause(exceptionAssertion)))));
+
+            var parameterList = SyntaxFactory.ParameterList(SyntaxFactory.SeparatedList(methodParams));
+
+            var parameterNameAssertion = SyntaxFactory.ExpressionStatement(
+                SyntaxFactory.InvocationExpression(
+                    SyntaxFactory.ParseExpression("global::Xunit.Assert.Equal"),
+                    SyntaxFactory.ArgumentList(
+                        SyntaxFactory.SeparatedList(new[]
+                        {
+                            SyntaxFactory.Argument(SyntaxFactory.IdentifierName("expectedParameterNameForException")),
+                            SyntaxFactory.Argument(
+                                SyntaxFactory.MemberAccessExpression(
+                                    SyntaxKind.SimpleMemberAccessExpression,
+                                    SyntaxFactory.IdentifierName("exception"),
+                                    SyntaxFactory.IdentifierName("ParamName")))
+                        }))));
+            var methodBody = SyntaxFactory.Block(exceptionDeclaration, parameterNameAssertion);
+
+            var methodDecl = SyntaxFactory.MethodDeclaration(
+                    SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.VoidKeyword)),
+                    SyntaxFactory.Identifier("ThrowsArgumentNullException"))
+                .WithAttributeLists(SyntaxFactory.List(new[] { theoryAttr, classDataAttr }))
+                .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword)))
+                .WithParameterList(parameterList)
+                .WithBody(methodBody);
+
+            ctorDeclaration = ctorDeclaration.AddMembers(methodDecl);
+            return ctorDeclaration;
+        }
+
+        private static ClassDeclarationSyntax GenerateGetInstanceMethod(
+            ClassDeclarationSyntax ctorDeclaration,
+            INamedTypeSymbol namedTypeSymbol,
+            ImmutableArray<IParameterSymbol> parameters)
+        {
+            var factAttribute = SyntaxFactory.AttributeList(
+                SyntaxFactory.SingletonSeparatedList(
+                    SyntaxFactory.Attribute(SyntaxFactory.ParseName("global::Xunit.Fact"))));
+            var parameterDeclarations = parameters
+                .Select((_, index) => SyntaxFactory.LocalDeclarationStatement(
+                    SyntaxFactory.VariableDeclaration(SyntaxFactory.IdentifierName("var"))
+                        .WithVariables(
+                            SyntaxFactory.SingletonSeparatedList(
+                                SyntaxFactory.VariableDeclarator(SyntaxFactory.Identifier($"parameter{index + 1}"))
+                                    .WithInitializer(
+                                        SyntaxFactory.EqualsValueClause(
+                                            SyntaxFactory.InvocationExpression(
+                                                SyntaxFactory.MemberAccessExpression(
+                                                    SyntaxKind.SimpleMemberAccessExpression,
+                                                    SyntaxFactory.ThisExpression(),
+                                                    SyntaxFactory.IdentifierName($"GetValidParameter{index + 1}")))))))))
+                .ToArray();
+            var constructorArguments = parameters
+                .Select((_, index) => SyntaxFactory.Argument(
+                    SyntaxFactory.IdentifierName($"parameter{index + 1}")))
+                .ToArray();
+            var instanceCreation = SyntaxFactory.ObjectCreationExpression(
+                    SyntaxFactory.ParseTypeName(namedTypeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))
+                .WithArgumentList(
+                    SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(constructorArguments)));
+            var isDisposableType = namedTypeSymbol.AllInterfaces.Any(i =>
+                i.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.IDisposable");
+            var instanceDeclaration = SyntaxFactory.VariableDeclaration(SyntaxFactory.IdentifierName("var"))
+                .WithVariables(
+                    SyntaxFactory.SingletonSeparatedList(
+                        SyntaxFactory.VariableDeclarator(SyntaxFactory.Identifier("instance"))
+                            .WithInitializer(SyntaxFactory.EqualsValueClause(instanceCreation))));
+            var notNullAssertion = SyntaxFactory.ExpressionStatement(
+                SyntaxFactory.InvocationExpression(
+                    SyntaxFactory.ParseExpression("global::Xunit.Assert.NotNull"),
+                    SyntaxFactory.ArgumentList(
+                        SyntaxFactory.SingletonSeparatedList(
+                            SyntaxFactory.Argument(SyntaxFactory.IdentifierName("instance"))))));
+            var methodStatements = new List<StatementSyntax>(parameterDeclarations);
+            if (isDisposableType)
+            {
+                methodStatements.Add(
+                    SyntaxFactory.UsingStatement(
+                        instanceDeclaration,
+                        expression: null,
+                        SyntaxFactory.Block(notNullAssertion)));
+            }
+            else
+            {
+                methodStatements.Add(SyntaxFactory.LocalDeclarationStatement(instanceDeclaration));
+                methodStatements.Add(notNullAssertion);
+            }
+
+            var method = SyntaxFactory.MethodDeclaration(
+                    SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.VoidKeyword)),
+                    SyntaxFactory.Identifier("CreatesInstance"))
+                .WithAttributeLists(SyntaxFactory.SingletonList(factAttribute))
+                .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword)))
+                .WithParameterList(SyntaxFactory.ParameterList())
+                .WithBody(SyntaxFactory.Block(methodStatements));
+
+            return ctorDeclaration.AddMembers(method);
         }
 
         private static ClassDeclarationSyntax AddThrowsNullReferenceExceptionTheoryDataClass(
