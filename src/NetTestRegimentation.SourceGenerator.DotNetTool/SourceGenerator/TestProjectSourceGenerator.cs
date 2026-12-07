@@ -612,12 +612,17 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
                                         SyntaxFactory.TypeOfExpression(
                                             SyntaxFactory.ParseTypeName(classDataTypeName))))))));
 
-            // Build parameters matching the constructor parameters, fully-qualified types
+            var nullableParameters = parameters.Where(p => p.Type.IsReferenceType).ToArray();
+
+            // Match the nullable-parameter interface while using valid values for other constructor parameters.
             var methodParams = new List<ParameterSyntax>();
-            foreach (var p in parameters)
+            var nullableArgumentNames = nullableParameters.Length == 1
+                ? new[] { "arg" }
+                : nullableParameters.Select((_, index) => $"arg{index + 1}").ToArray();
+            for (var index = 0; index < nullableParameters.Length; index++)
             {
-                var fqType = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var param = SyntaxFactory.Parameter(SyntaxFactory.Identifier(p.Name))
+                var fqType = nullableParameters[index].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var param = SyntaxFactory.Parameter(SyntaxFactory.Identifier(nullableArgumentNames[index]))
                     .WithType(SyntaxFactory.ParseTypeName(fqType));
                 methodParams.Add(param);
             }
@@ -628,12 +633,42 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
             methodParams.Add(expectedParamNameParam);
 
             var isDisposableType = namedTypeSymbol.AllInterfaces.Any(i => i.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.IDisposable");
+            var validParameterDeclarations = new List<StatementSyntax>();
+            var constructorArguments = new List<ArgumentSyntax>();
+            var nullableArgumentIndex = 0;
+            for (var index = 0; index < parameters.Length; index++)
+            {
+                if (parameters[index].Type.IsReferenceType)
+                {
+                    constructorArguments.Add(
+                        SyntaxFactory.Argument(
+                            SyntaxFactory.IdentifierName(nullableArgumentNames[nullableArgumentIndex])));
+                    nullableArgumentIndex++;
+                }
+                else
+                {
+                    var parameterName = $"parameter{index + 1}";
+                    var parameterValue = SyntaxFactory.InvocationExpression(
+                        SyntaxFactory.MemberAccessExpression(
+                            SyntaxKind.SimpleMemberAccessExpression,
+                            SyntaxFactory.ThisExpression(),
+                            SyntaxFactory.IdentifierName($"GetValidParameter{index + 1}")));
+                    validParameterDeclarations.Add(
+                        SyntaxFactory.LocalDeclarationStatement(
+                            SyntaxFactory.VariableDeclaration(SyntaxFactory.IdentifierName("var"))
+                                .WithVariables(
+                                    SyntaxFactory.SingletonSeparatedList(
+                                        SyntaxFactory.VariableDeclarator(SyntaxFactory.Identifier(parameterName))
+                                            .WithInitializer(SyntaxFactory.EqualsValueClause(parameterValue))))));
+                    constructorArguments.Add(
+                        SyntaxFactory.Argument(SyntaxFactory.IdentifierName(parameterName)));
+                }
+            }
+
             var instanceCreation = SyntaxFactory.ObjectCreationExpression(
                     SyntaxFactory.ParseTypeName(namedTypeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))
                 .WithArgumentList(
-                    SyntaxFactory.ArgumentList(
-                        SyntaxFactory.SeparatedList(parameters.Select(p =>
-                            SyntaxFactory.Argument(SyntaxFactory.IdentifierName(p.Name))))));
+                    SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(constructorArguments)));
             var instanceDeclaration = SyntaxFactory.VariableDeclaration(SyntaxFactory.IdentifierName("var"))
                 .WithVariables(
                     SyntaxFactory.SingletonSeparatedList(
@@ -678,7 +713,12 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
                                     SyntaxFactory.IdentifierName("exception"),
                                     SyntaxFactory.IdentifierName("ParamName")))
                         }))));
-            var methodBody = SyntaxFactory.Block(exceptionDeclaration, parameterNameAssertion);
+            var methodStatements = new List<StatementSyntax>(validParameterDeclarations)
+            {
+                exceptionDeclaration,
+                parameterNameAssertion
+            };
+            var methodBody = SyntaxFactory.Block(methodStatements);
 
             var methodDecl = SyntaxFactory.MethodDeclaration(
                     SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.VoidKeyword)),
