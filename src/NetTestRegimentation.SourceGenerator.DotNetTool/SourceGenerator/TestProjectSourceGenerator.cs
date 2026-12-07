@@ -162,9 +162,11 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
                 .WithModifiers(modifiers)
                 .WithLeadingTrivia(comments);
 
+            var testSourcesNamespace = $"{rootNamespace}.TestSources{subNamespace}";
             classDeclaration = AddConstructorTests(
                 classDeclaration,
-                namedTypeSymbol);
+                namedTypeSymbol,
+                testSourcesNamespace);
 
             classDeclaration = AddMethodTests(
                 classDeclaration,
@@ -245,27 +247,36 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
 
                 var propertySignature = GetFullyQualifiedPropertySignature(namedTypeSymbol, propertySymbol);
 
-                // TODO: extend name with type arguments and method arguments if needed for uniqueness
-                var constructorIdentifier = $"{method.Name}Property";
-                var modifiers = SyntaxFactory.TokenList(
-                    SyntaxFactory.Token(SyntaxKind.PublicKeyword),
-                    SyntaxFactory.Token(SyntaxKind.SealedKeyword),
-                    SyntaxFactory.Token(SyntaxKind.PartialKeyword));
-                var comments = new[]
+                var constructors = GetMemberTestConstructors(namedTypeSymbol, propertySymbol.IsStatic);
+                foreach (var constructor in constructors)
                 {
-                    SyntaxFactory.Comment("///<summary>"),
-                    SyntaxFactory.Comment($"/// Unit Tests for the property <see cref=\"{propertySignature}\" />."),
-                    SyntaxFactory.Comment("///<summary>")
-                };
+                    var constructorIdentifier = GetMemberTestClassIdentifier(
+                        $"{method.Name}Property",
+                        constructor,
+                        constructors.Length > 1);
+                    var modifiers = SyntaxFactory.TokenList(
+                        SyntaxFactory.Token(SyntaxKind.PublicKeyword),
+                        SyntaxFactory.Token(SyntaxKind.SealedKeyword),
+                        SyntaxFactory.Token(SyntaxKind.PartialKeyword));
+                    var comments = new[]
+                    {
+                        SyntaxFactory.Comment("///<summary>"),
+                        SyntaxFactory.Comment($"/// Unit Tests for the property <see cref=\"{propertySignature}\" />."),
+                        SyntaxFactory.Comment("///<summary>")
+                    };
 
-                var ctorDeclaration = SyntaxFactory.ClassDeclaration(constructorIdentifier)
-                    .WithModifiers(modifiers)
-                    .WithLeadingTrivia(comments);
-                ctorDeclaration = AddLoggingCapableConstructor(
-                    ctorDeclaration,
-                    namedTypeSymbol);
+                    var ctorDeclaration = SyntaxFactory.ClassDeclaration(constructorIdentifier)
+                        .WithModifiers(modifiers)
+                        .WithLeadingTrivia(comments);
+                    ctorDeclaration = AddMemberTestBase(
+                        ctorDeclaration,
+                        constructor);
+                    ctorDeclaration = AddLoggingCapableConstructor(
+                        ctorDeclaration,
+                        namedTypeSymbol);
 
-                classDeclaration = classDeclaration.AddMembers(ctorDeclaration);
+                    classDeclaration = classDeclaration.AddMembers(ctorDeclaration);
+                }
             }
 
             return classDeclaration;
@@ -353,50 +364,120 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
                 // Include method generic type parameter list (if any) and the parameter types in the summary
                 var methodSignature = GetFullyQualifiedMemberSignature(namedTypeSymbol, methodSymbol);
 
-                var constructorIdentifier = $"{method.Name}Method";
-
-                var comments = new[]
+                var constructors = GetMemberTestConstructors(namedTypeSymbol, methodSymbol.IsStatic);
+                foreach (var constructor in constructors)
                 {
-                    SyntaxFactory.Comment("///<summary>"),
-                    SyntaxFactory.Comment($"/// Unit Tests for the method <see cref=\"{methodSignature}\" />."),
-                    SyntaxFactory.Comment("///<summary>")
-                };
+                    var constructorIdentifier = GetMemberTestClassIdentifier(
+                        $"{method.Name}Method",
+                        constructor,
+                        constructors.Length > 1);
+                    var comments = new[]
+                    {
+                        SyntaxFactory.Comment("///<summary>"),
+                        SyntaxFactory.Comment($"/// Unit Tests for the method <see cref=\"{methodSignature}\" />."),
+                        SyntaxFactory.Comment("///<summary>")
+                    };
 
-                var modifiers = SyntaxFactory.TokenList(
-                    SyntaxFactory.Token(SyntaxKind.PublicKeyword),
-                    SyntaxFactory.Token(SyntaxKind.SealedKeyword),
-                    SyntaxFactory.Token(SyntaxKind.PartialKeyword));
-                var ctorDeclaration = SyntaxFactory.ClassDeclaration(constructorIdentifier)
-                    .WithModifiers(modifiers)
-                    .WithLeadingTrivia(comments);
-
-                ctorDeclaration = AddLoggingCapableConstructor(
-                    ctorDeclaration,
-                    namedTypeSymbol);
-
-                var parameters = methodSymbol.Parameters;
-                var nullableParameters = parameters.Where(p => p.Type.IsReferenceType)
-                    .ToArray();
-
-                if (nullableParameters.Length > 0)
-                {
-                    ctorDeclaration = AddThrowsNullReferenceExceptionTheoryDataClass(
+                    var modifiers = SyntaxFactory.TokenList(
+                        SyntaxFactory.Token(SyntaxKind.PublicKeyword),
+                        SyntaxFactory.Token(SyntaxKind.SealedKeyword),
+                        SyntaxFactory.Token(SyntaxKind.PartialKeyword));
+                    var ctorDeclaration = SyntaxFactory.ClassDeclaration(constructorIdentifier)
+                        .WithModifiers(modifiers)
+                        .WithLeadingTrivia(comments);
+                    ctorDeclaration = AddMemberTestBase(
                         ctorDeclaration,
-                        namedTypeSymbol,
-                        methodSymbol,
-                        methodSignature,
-                        nullableParameters);
-                }
+                        constructor);
 
-                classDeclaration = classDeclaration.AddMembers(ctorDeclaration);
+                    ctorDeclaration = AddLoggingCapableConstructor(
+                        ctorDeclaration,
+                        namedTypeSymbol);
+
+                    var parameters = methodSymbol.Parameters;
+                    var nullableParameters = parameters.Where(p => p.Type.IsReferenceType)
+                        .ToArray();
+
+                    if (nullableParameters.Length > 0)
+                    {
+                        ctorDeclaration = AddThrowsNullReferenceExceptionTheoryDataClass(
+                            ctorDeclaration,
+                            namedTypeSymbol,
+                            methodSymbol,
+                            methodSignature,
+                            nullableParameters);
+                    }
+
+                    classDeclaration = classDeclaration.AddMembers(ctorDeclaration);
+                }
             }
 
             return classDeclaration;
         }
 
+        private static IMethodSymbol?[] GetMemberTestConstructors(
+            INamedTypeSymbol namedTypeSymbol,
+            bool isStatic)
+        {
+            if (isStatic)
+            {
+                return new IMethodSymbol?[] { null };
+            }
+
+            var constructors = namedTypeSymbol.InstanceConstructors
+                .Where(static c => c is
+                {
+                    DeclaredAccessibility: Accessibility.Public,
+                    IsStatic: false
+                })
+                .ToArray();
+
+            return constructors.Length > 0
+                ? constructors.Select(static c => (IMethodSymbol?)c).ToArray()
+                : new IMethodSymbol?[] { null };
+        }
+
+        private static string GetMemberTestClassIdentifier(
+            string baseIdentifier,
+            IMethodSymbol? constructor,
+            bool hasMultipleConstructors)
+        {
+            return hasMultipleConstructors && constructor != null
+                ? $"{baseIdentifier}For{GetConstructorMethodIdentifier(constructor.ContainingType, constructor)}"
+                : baseIdentifier;
+        }
+
+        private static ClassDeclarationSyntax AddMemberTestBase(
+            ClassDeclarationSyntax classDeclaration,
+            IMethodSymbol? constructor)
+        {
+            var baseTypeName = constructor != null
+                ? GetConstructorMethodIdentifier(constructor.ContainingType, constructor)
+                : "global::NetTestRegimentation.XUnit.Logging.TestWithLoggingBase";
+            var baseType = SyntaxFactory.SimpleBaseType(SyntaxFactory.ParseTypeName(baseTypeName));
+
+            return classDeclaration.WithBaseList(
+                SyntaxFactory.BaseList(SyntaxFactory.SingletonSeparatedList<BaseTypeSyntax>(baseType)));
+        }
+
+        private static string GetConstructorMethodIdentifier(
+            INamedTypeSymbol namedTypeSymbol,
+            IMethodSymbol constructor)
+        {
+            var genericArgsSuffix = namedTypeSymbol.Arity > 0
+                ? "Of" + string.Join("And", Enumerable.Range(1, namedTypeSymbol.Arity).Select(i => $"T{i}"))
+                : string.Empty;
+            var paramNames = constructor.Parameters.Select(p => GetTypeIdentifierName(p.Type)).ToArray();
+            var paramNamesSuffix = paramNames.Length > 0
+                ? "With" + string.Join("_", paramNames)
+                : string.Empty;
+
+            return $"ConstructorMethod{genericArgsSuffix}{paramNamesSuffix}";
+        }
+
         private static ClassDeclarationSyntax AddConstructorTests(
             ClassDeclarationSyntax classDeclaration,
-            INamedTypeSymbol namedTypeSymbol)
+            INamedTypeSymbol namedTypeSymbol,
+            string testSourcesNamespace)
         {
             var constructors = namedTypeSymbol.InstanceConstructors
                 .Where(static c => c is
@@ -410,7 +491,8 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
                 classDeclaration = AddConstructorMethodTestClass(
                     classDeclaration,
                     namedTypeSymbol,
-                    constructor);
+                    constructor,
+                    testSourcesNamespace);
             }
 
             return classDeclaration;
@@ -419,35 +501,16 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
         private static ClassDeclarationSyntax AddConstructorMethodTestClass(
             ClassDeclarationSyntax classDeclaration,
             INamedTypeSymbol namedTypeSymbol,
-            IMethodSymbol constructor)
+            IMethodSymbol constructor,
+            string testSourcesNamespace)
         {
-            // If the declaring type is generic, add a unique generic-arity identifier
-            // before the parameter-based suffix so identifiers are unique per arity.
             var parameters = constructor.Parameters;
-            string? genericArgsSuffix = null;
-            var arity = namedTypeSymbol.Arity;
-            if (arity > 0)
-            {
-                var tNames = Enumerable.Range(1, arity).Select(i => $"T{i}").ToArray();
-                genericArgsSuffix = "Of" + string.Join("And", tNames);
-            }
-
-            var paramNames = parameters.Select(p => GetTypeIdentifierName(p.Type))
-                .ToArray();
-
-            string? paramNamesSuffix = null;
-            if (paramNames.Length > 0)
-            {
-                paramNamesSuffix = "With" + string.Join("_", paramNames);
-            }
-
             var nullableParameters = parameters.Where(p => p.Type.IsReferenceType)
                 .ToArray();
 
-            var constructorIdentifier = $"ConstructorMethod{genericArgsSuffix ?? string.Empty}{paramNamesSuffix}";
+            var constructorIdentifier = GetConstructorMethodIdentifier(namedTypeSymbol, constructor);
             var modifiers = SyntaxFactory.TokenList(
                 SyntaxFactory.Token(SyntaxKind.PublicKeyword),
-                SyntaxFactory.Token(SyntaxKind.SealedKeyword),
                 SyntaxFactory.Token(SyntaxKind.PartialKeyword));
 
             var constructorSignature = GetFullyQualifiedMemberSignature(namedTypeSymbol, constructor);
@@ -463,29 +526,38 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
                 .WithModifiers(modifiers)
                 .WithLeadingTrivia(comments);
 
+            var baseTypes = new List<BaseTypeSyntax>
+            {
+                SyntaxFactory.SimpleBaseType(SyntaxFactory.IdentifierName("global::NetTestRegimentation.XUnit.Logging.TestWithLoggingBase"))
+            };
             if (nullableParameters.Length > 0)
             {
                 var nullableParametersList = string.Join(", ", nullableParameters.Select(p => p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
-
-                var nodes = new List<BaseTypeSyntax>
-                {
-                    SyntaxFactory.SimpleBaseType(SyntaxFactory.IdentifierName("global::NetTestRegimentation.XUnit.Logging.TestWithLoggingBase")),
-                    SyntaxFactory.SimpleBaseType(SyntaxFactory.IdentifierName($"global::NetTestRegimentation.ITestMethodWithNullableParameters<{nullableParametersList}>"))
-                };
-
-                var baseItems = SyntaxFactory.SeparatedList(nodes);
-                var baseList = SyntaxFactory.BaseList(baseItems);
-                ctorDeclaration = ctorDeclaration.WithBaseList(baseList);
+                baseTypes.Add(
+                    SyntaxFactory.SimpleBaseType(
+                        SyntaxFactory.IdentifierName($"global::NetTestRegimentation.ITestMethodWithNullableParameters<{nullableParametersList}>")));
             }
+
+            ctorDeclaration = ctorDeclaration.WithBaseList(
+                SyntaxFactory.BaseList(SyntaxFactory.SeparatedList(baseTypes)));
 
             ctorDeclaration = AddLoggingCapableConstructor(
                 ctorDeclaration,
                 namedTypeSymbol);
 
-            ctorDeclaration = GenerateGetInstanceMethod(
+            ctorDeclaration = GenerateGetClassInstanceMethod(
                 ctorDeclaration,
                 namedTypeSymbol,
                 parameters);
+            ctorDeclaration = GenerateGetValidParameterMethods(
+                ctorDeclaration,
+                namedTypeSymbol,
+                constructor,
+                parameters,
+                testSourcesNamespace);
+            ctorDeclaration = GenerateGetInstanceMethod(
+                ctorDeclaration,
+                namedTypeSymbol);
 
             if (nullableParameters.Length > 0)
             {
@@ -620,14 +692,11 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
             return ctorDeclaration;
         }
 
-        private static ClassDeclarationSyntax GenerateGetInstanceMethod(
+        private static ClassDeclarationSyntax GenerateGetClassInstanceMethod(
             ClassDeclarationSyntax ctorDeclaration,
             INamedTypeSymbol namedTypeSymbol,
             ImmutableArray<IParameterSymbol> parameters)
         {
-            var factAttribute = SyntaxFactory.AttributeList(
-                SyntaxFactory.SingletonSeparatedList(
-                    SyntaxFactory.Attribute(SyntaxFactory.ParseName("global::Xunit.Fact"))));
             var parameterDeclarations = parameters
                 .Select((_, index) => SyntaxFactory.LocalDeclarationStatement(
                     SyntaxFactory.VariableDeclaration(SyntaxFactory.IdentifierName("var"))
@@ -650,41 +719,94 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
                     SyntaxFactory.ParseTypeName(namedTypeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))
                 .WithArgumentList(
                     SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(constructorArguments)));
-            var isDisposableType = namedTypeSymbol.AllInterfaces.Any(i =>
-                i.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.IDisposable");
+            var returnStatement = SyntaxFactory.ReturnStatement(instanceCreation);
+            var methodStatements = new List<StatementSyntax>(parameterDeclarations)
+            {
+                returnStatement
+            };
+            var method = SyntaxFactory.MethodDeclaration(
+                    SyntaxFactory.ParseTypeName(namedTypeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)),
+                    SyntaxFactory.Identifier("GetClassInstance"))
+                .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword)))
+                .WithParameterList(SyntaxFactory.ParameterList())
+                .WithBody(SyntaxFactory.Block(methodStatements));
+
+            return ctorDeclaration.AddMembers(method);
+        }
+
+        private static ClassDeclarationSyntax GenerateGetValidParameterMethods(
+            ClassDeclarationSyntax ctorDeclaration,
+            INamedTypeSymbol namedTypeSymbol,
+            IMethodSymbol constructor,
+            ImmutableArray<IParameterSymbol> parameters,
+            string testSourcesNamespace)
+        {
+            var constructorParameters = constructor.Parameters;
+            var methodName = constructorParameters.Length > 0
+                ? "ConstructorWith" + string.Join("_", constructorParameters.Select(p => GetTypeIdentifierName(p.Type)))
+                : "Constructor";
+            var className = $"{namedTypeSymbol.Name}Class";
+            for (var index = 0; index < parameters.Length; index++)
+            {
+                var parameterType = SyntaxFactory.ParseTypeName(
+                    parameters[index].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+                var dataMethod = SyntaxFactory.InvocationExpression(
+                    SyntaxFactory.ParseExpression(
+                        $"global::{testSourcesNamespace}.{className}.{methodName}Method.GetValidParameter{index + 1}"),
+                    SyntaxFactory.ArgumentList());
+                var method = SyntaxFactory.MethodDeclaration(
+                        parameterType,
+                        SyntaxFactory.Identifier($"GetValidParameter{index + 1}"))
+                    .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.ProtectedKeyword)))
+                    .WithParameterList(SyntaxFactory.ParameterList())
+                    .WithBody(SyntaxFactory.Block(SyntaxFactory.ReturnStatement(dataMethod)));
+
+                ctorDeclaration = ctorDeclaration.AddMembers(method);
+            }
+
+            return ctorDeclaration;
+        }
+
+        private static ClassDeclarationSyntax GenerateGetInstanceMethod(
+            ClassDeclarationSyntax ctorDeclaration,
+            INamedTypeSymbol namedTypeSymbol)
+        {
+            var factAttribute = SyntaxFactory.AttributeList(
+                SyntaxFactory.SingletonSeparatedList(
+                    SyntaxFactory.Attribute(SyntaxFactory.ParseName("global::Xunit.Fact"))));
             var instanceDeclaration = SyntaxFactory.VariableDeclaration(SyntaxFactory.IdentifierName("var"))
                 .WithVariables(
                     SyntaxFactory.SingletonSeparatedList(
                         SyntaxFactory.VariableDeclarator(SyntaxFactory.Identifier("instance"))
-                            .WithInitializer(SyntaxFactory.EqualsValueClause(instanceCreation))));
+                            .WithInitializer(
+                                SyntaxFactory.EqualsValueClause(
+                                    SyntaxFactory.InvocationExpression(
+                                        SyntaxFactory.IdentifierName("GetClassInstance"),
+                                        SyntaxFactory.ArgumentList())))));
             var notNullAssertion = SyntaxFactory.ExpressionStatement(
                 SyntaxFactory.InvocationExpression(
                     SyntaxFactory.ParseExpression("global::Xunit.Assert.NotNull"),
                     SyntaxFactory.ArgumentList(
                         SyntaxFactory.SingletonSeparatedList(
                             SyntaxFactory.Argument(SyntaxFactory.IdentifierName("instance"))))));
-            var methodStatements = new List<StatementSyntax>(parameterDeclarations);
-            if (isDisposableType)
-            {
-                methodStatements.Add(
+            var isDisposableType = namedTypeSymbol.AllInterfaces.Any(i =>
+                i.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.IDisposable");
+            var methodBody = isDisposableType
+                ? SyntaxFactory.Block(
                     SyntaxFactory.UsingStatement(
                         instanceDeclaration,
                         expression: null,
-                        SyntaxFactory.Block(notNullAssertion)));
-            }
-            else
-            {
-                methodStatements.Add(SyntaxFactory.LocalDeclarationStatement(instanceDeclaration));
-                methodStatements.Add(notNullAssertion);
-            }
-
+                        SyntaxFactory.Block(notNullAssertion)))
+                : SyntaxFactory.Block(
+                    SyntaxFactory.LocalDeclarationStatement(instanceDeclaration),
+                    notNullAssertion);
             var method = SyntaxFactory.MethodDeclaration(
                     SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.VoidKeyword)),
                     SyntaxFactory.Identifier("CreatesInstance"))
                 .WithAttributeLists(SyntaxFactory.SingletonList(factAttribute))
                 .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword)))
                 .WithParameterList(SyntaxFactory.ParameterList())
-                .WithBody(SyntaxFactory.Block(methodStatements));
+                .WithBody(methodBody);
 
             return ctorDeclaration.AddMembers(method);
         }
