@@ -119,6 +119,11 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
 
             name = name.Replace('.', Path.DirectorySeparatorChar);
 
+            // invalid file characters that are not caught by Path.GetInvalidFileNameChars()
+            // happens on linux
+            name = name.Replace('<', '_');
+            name = name.Replace('>', '_');
+
             return name;
         }
 
