@@ -3,8 +3,12 @@
 // See the LICENSE file in the project root for full license information.
 
 using System;
+using System.Collections.Generic;
 using System.CommandLine;
 using System.IO;
+using System.IO.Abstractions;
+using System.IO.Abstractions.TestingHelpers;
+using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using NetTestRegimentation.XUnit.Logging;
@@ -18,7 +22,7 @@ namespace NetTestRegimentation.IntegrationTests.SourceGenerator.DotNetTool
     public static class ProgramTests
     {
         /// <summary>
-        /// Integration test for <see cref="NetTestRegimentation.SourceGenerator.DotNetTool.Program.RunJob(string[], System.Func{ParserConfiguration}?, System.Func{InvocationConfiguration})"/> method.
+        /// Integration test for <see cref="NetTestRegimentation.SourceGenerator.DotNetTool.Program.RunJob(string[], IFileSystem, System.Func{ParserConfiguration}?, System.Func{InvocationConfiguration})"/> method.
         /// </summary>
         public sealed class RunJobMethod : TestWithLoggingBase
         {
@@ -44,14 +48,33 @@ namespace NetTestRegimentation.IntegrationTests.SourceGenerator.DotNetTool
                     Console.SetOut(outputWriter);
                     Console.SetError(errorWriter);
 
+                    var projectFilePath = Path.GetFullPath("../../../../NetTestRegimentation.UnitTests/NetTestRegimentation.UnitTests.csproj");
+
                     var args = new[]
                     {
                         "--project-path",
-                        "../../../../NetTestRegimentation.UnitTests/NetTestRegimentation.UnitTests.csproj",
+                        projectFilePath,
                         "--whatif"
                     };
+
+                    // we add a fake file, because the source generator tool checks for the existence of the project file before proceeding
+                    // but actual file loading is done on physical file system, so we don't need to add any content to the fake file
+                    // however writing is done to the fake file system to ensure we can check the output of the source generator tool without impacting the real world.
+                    var files = new Dictionary<string, MockFileData>
+                    {
+                        {
+                            projectFilePath,
+                            new MockFileData(
+                                string.Empty,
+                                Encoding.UTF8)
+                        }
+                    };
+
+                    var fileSystem = new MockFileSystem(files, Environment.CurrentDirectory);
+
                     var result = await NetTestRegimentation.SourceGenerator.DotNetTool.Program.RunJob(
                         args,
+                        fileSystem,
                         null,
                         () => XUnitTestHelpers.CreateTestConsoleIntegration(
                             outputWriter,

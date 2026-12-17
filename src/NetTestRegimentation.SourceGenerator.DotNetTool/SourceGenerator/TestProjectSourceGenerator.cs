@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -94,6 +95,7 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
         private static string GetSafeFileName(INamedTypeSymbol symbol)
         {
             var name = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            name = name.Replace("global::", string.Empty, StringComparison.Ordinal);
 
             // Remove or replace other invalid filename characters
             var invalidChars = System.IO.Path.GetInvalidFileNameChars();
@@ -101,6 +103,8 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
             {
                 name = name.Replace(c, '_');
             }
+
+            name = name.Replace('.', Path.DirectorySeparatorChar);
 
             return name;
         }

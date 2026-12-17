@@ -26,6 +26,7 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool
         {
             return RunJob(
                 args,
+                new FileSystem(),
                 null,
                 null);
         }
@@ -34,11 +35,13 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool
         /// Run wrapper, that allows for passing in custom parser and invocation configurations for testing.
         /// </summary>
         /// <param name="args">Command line arguments.</param>
+        /// <param name="fileSystem">The file system abstraction.</param>
         /// <param name="parserConfigurationFunc">Function for passing in a parser configuration to override the default behaviour of the command line parser.</param>
         /// <param name="invocationConfigurationFunc">Function for passing in a configuration to override the default invocation behaviour of the command line runner. Useful for testing and redirecting the console.</param>
         /// <returns>A <see cref="Task{TResult}"/> representing the result of the asynchronous operation.</returns>
         public static Task<int> RunJob(
             string[] args,
+            IFileSystem fileSystem,
             Func<ParserConfiguration>? parserConfigurationFunc,
             Func<InvocationConfiguration>? invocationConfigurationFunc)
         {
@@ -48,12 +51,12 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool
                 SourceGeneratorCommandLineArgModelBinder,
                 SourceGeneratorCommandLineHandlerFactory>(
                 args,
-                (fileSystem, logger) => new SourceGeneratorCommandLineJob(
+                static (fs, logger) => new SourceGeneratorCommandLineJob(
                     new SourceGeneratorCommandLineJobLogMessageActionsWrapper(
                         new SourceGeneratorCommandLineJobLogMessageActions(),
                         logger),
-                    fileSystem),
-                new FileSystem(),
+                    fs),
+                fileSystem,
                 parserConfigurationFunc,
                 invocationConfigurationFunc);
         }

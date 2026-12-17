@@ -6,6 +6,7 @@ using System;
 using System.Collections.Immutable;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -126,15 +127,38 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool
                 else
                 {
                     LogMessageActionsWrapper.GeneratedCode(generatedSyntaxTrees.Length);
+
                     foreach (var syntaxTree in generatedSyntaxTrees)
                     {
-                        LogMessageActionsWrapper.GeneratedCodeFile(syntaxTree.FilePath);
-                        Console.WriteLine((await syntaxTree.GetTextAsync(cancellationToken)).ToString());
+                        await WriteFileAsync(
+                            syntaxTree,
+                            cancellationToken)
+                            .ConfigureAwait(false);
                     }
                 }
             }
 
             return hasError ? 1 : 0;
+        }
+
+        private async Task WriteFileAsync(SyntaxTree syntaxTree, CancellationToken cancellationToken)
+        {
+            LogMessageActionsWrapper.GeneratedCodeFile(syntaxTree.FilePath);
+
+            var fileContents = (await syntaxTree.GetTextAsync(cancellationToken)).ToString();
+
+            var directory = _fileSystem.Path.GetDirectoryName(syntaxTree.FilePath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                _fileSystem.Directory.CreateDirectory(directory);
+            }
+
+            await _fileSystem.File.WriteAllTextAsync(
+                    syntaxTree.FilePath,
+                    fileContents,
+                    Encoding.UTF8,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 }
