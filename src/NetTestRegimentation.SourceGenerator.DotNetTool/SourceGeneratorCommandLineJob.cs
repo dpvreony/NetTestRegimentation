@@ -99,6 +99,17 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool
                     throw new InvalidOperationException("Failed to get compilation object");
                 }
 
+                if (workspace.Diagnostics.Count > 0)
+                {
+                    foreach (var diagnostic in workspace.Diagnostics)
+                    {
+                        await Console.Error.WriteLineAsync(diagnostic.ToString())
+                            .ConfigureAwait(false);
+                    }
+
+                    return 2;
+                }
+
                 var originalSyntaxTrees = compilation.SyntaxTrees.ToImmutableHashSet();
 
                 compilation = compilation.RunGenerators(
@@ -131,6 +142,7 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool
                     foreach (var syntaxTree in generatedSyntaxTrees)
                     {
                         await WriteFileAsync(
+                            commandLineArgModel,
                             syntaxTree,
                             cancellationToken)
                             .ConfigureAwait(false);
@@ -141,9 +153,17 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool
             return hasError ? 1 : 0;
         }
 
-        private async Task WriteFileAsync(SyntaxTree syntaxTree, CancellationToken cancellationToken)
+        private async Task WriteFileAsync(
+            SourceGeneratorCommandLineArgModel commandLineArgModel,
+            SyntaxTree syntaxTree,
+            CancellationToken cancellationToken)
         {
             LogMessageActionsWrapper.GeneratedCodeFile(syntaxTree.FilePath);
+
+            if (commandLineArgModel.WhatIf)
+            {
+                return;
+            }
 
             var fileContents = (await syntaxTree.GetTextAsync(cancellationToken)).ToString();
 
