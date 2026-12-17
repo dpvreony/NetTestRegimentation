@@ -23,12 +23,27 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
         /// <inheritdoc/>
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
-            var classSymbols = context.CompilationProvider.SelectMany((compilation, token) =>
-                    compilation.References
+            var classSymbols = context.CompilationProvider
+                .Combine(context.AnalyzerConfigOptionsProvider)
+                .SelectMany(static (input, token) =>
+                {
+                    var compilation = input.Left;
+                    if (!input.Right.GlobalOptions.TryGetValue("build_property.nettestregimentation_projectreferences", out var references))
+                    {
+                        throw new InvalidOperationException("Project reference assembly names were not supplied to the generator.");
+                    }
+
+                    var projectAssemblyNames = references
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
+
+                    return compilation.References
                         .Select(r => compilation.GetAssemblyOrModuleSymbol(r))
                         .OfType<IAssemblySymbol>()
+                        .Where(assembly => IsDesiredAssembly(assembly, projectAssemblyNames))
                         .SelectMany(static assembly => GetAllTypes(assembly.GlobalNamespace))
-                        .Where(static type => IsDesiredType(type)))
+                        .Where(static type => IsDesiredType(type));
+                })
                 .Combine(context.ParseOptionsProvider)
                 .Combine(context.CompilationProvider)
                 .Select(static (tuple1, _) => (
@@ -60,11 +75,9 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
                 : $"{namedTypeSymbol.ToDisplayString()}.{property.Name}[{paramList}]";
         }
 
-        private static bool IsDesiredAssembly(IAssemblySymbol assembly)
+        private static bool IsDesiredAssembly(IAssemblySymbol assembly, ImmutableHashSet<string> projectAssemblyNames)
         {
-            var allowedAssemblyNames = new[] { "NetTestRegimentation", "nettestregimentation-sourcegen" };
-
-            return allowedAssemblyNames.Contains(assembly.Name);
+            return projectAssemblyNames.Contains(assembly.Name);
         }
 
         private static bool IsDesiredType(INamedTypeSymbol type)
@@ -136,14 +149,16 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
             ParseOptions parseOptions,
             Compilation compilation)
         {
-            if (!IsDesiredAssembly(namedTypeSymbol.ContainingAssembly))
-            {
-                return;
-            }
-
             var rootNamespace = compilation.Assembly.Name;
             var prefix = rootNamespace.Remove(".UnitTests", StringComparison.Ordinal);
-            var subNamespace = namedTypeSymbol.ContainingNamespace.ToString()!.Remove(prefix, StringComparison.Ordinal);
+            var sourceNamespace = namedTypeSymbol.ContainingNamespace.IsGlobalNamespace
+                ? string.Empty
+                : namedTypeSymbol.ContainingNamespace.ToDisplayString();
+            var subNamespace = sourceNamespace == prefix
+                ? string.Empty
+                : sourceNamespace.StartsWith(prefix + ".", StringComparison.Ordinal)
+                    ? sourceNamespace[prefix.Length..]
+                    : string.IsNullOrEmpty(sourceNamespace) ? string.Empty : "." + sourceNamespace;
             var testNamespace = $"{rootNamespace}{subNamespace}";
 
             var namespaceDeclaration = SyntaxFactory.NamespaceDeclaration(SyntaxFactory.IdentifierName(testNamespace));
