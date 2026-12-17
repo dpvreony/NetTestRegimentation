@@ -52,23 +52,6 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool
             return await RunSourceGeneratorAsync(commandLineArgModel, cancellationToken);
         }
 
-        private static InMemoryAnalyzerConfigOptionsProvider GetAnalyzerConfigOptionsProvider(Project project)
-        {
-            var globalOptions = new InMemoryAnalyzerConfigOptions();
-
-            var projectReferences = project.AllProjectReferences;
-
-            var references = projectReferences.Count > 0
-                ? string.Join(",", projectReferences)
-                : string.Empty;
-
-            globalOptions.Add(
-                "build_property.nettestregimentation_projectreferences",
-                references);
-
-            return new InMemoryAnalyzerConfigOptionsProvider(globalOptions);
-        }
-
         private async Task<int> RunSourceGeneratorAsync(
             SourceGeneratorCommandLineArgModel commandLineArgModel,
             CancellationToken cancellationToken)
@@ -87,11 +70,6 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool
                     commandLineArgModel.TestProjectPath.FullName,
                     cancellationToken: cancellationToken);
 
-                // we need to inject the project references into the compilation options
-                // as the source generator needs to know about them,
-                // but it can't get them from the project directly.
-                var analyzerConfigOptionsProvider = GetAnalyzerConfigOptionsProvider(project);
-
                 var compilation = await project.GetCompilationAsync(cancellationToken);
                 if (compilation == null)
                 {
@@ -101,18 +79,27 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool
 
                 if (workspace.Diagnostics.Count > 0)
                 {
+                    var hasErrors = false;
                     foreach (var diagnostic in workspace.Diagnostics)
                     {
+                        hasErrors |= diagnostic.Kind == WorkspaceDiagnosticKind.Failure;
                         await Console.Error.WriteLineAsync(diagnostic.ToString())
                             .ConfigureAwait(false);
                     }
 
-                    return 2;
+                    if (hasErrors)
+                    {
+                        return 2;
+                    }
                 }
 
-                var originalSyntaxTrees = compilation.SyntaxTrees.ToImmutableHashSet();
+                var (generationCompilation, analyzerConfigOptionsProvider) = await ProjectReferenceResolver.ResolveAsync(
+                    project,
+                    compilation,
+                    cancellationToken).ConfigureAwait(false);
+                var originalSyntaxTrees = generationCompilation.SyntaxTrees.ToImmutableHashSet();
 
-                compilation = compilation.RunGenerators(
+                compilation = generationCompilation.RunGenerators(
                     analyzerConfigOptionsProvider,
                     out var diagnostics,
                     analyzer);
