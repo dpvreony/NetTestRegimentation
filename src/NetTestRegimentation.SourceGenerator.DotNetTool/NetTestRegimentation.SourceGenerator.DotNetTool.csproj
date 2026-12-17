@@ -10,6 +10,7 @@
     <PackageDescription>dot net tool for producing test code for a project.</PackageDescription>
     <NoWarn>CA1515</NoWarn>
     <DisableMSBuildAssemblyCopyCheck>true</DisableMSBuildAssemblyCopyCheck>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
