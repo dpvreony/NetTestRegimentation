@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NetTestRegimentation\NetTestRegimentation.csproj" />
+    <ProjectReference Include="..\NetTestRegimentation.XUnit.SourceGenerator\NetTestRegimentation.XUnit.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\NetTestRegimentation.SourceGenerator.DotNetTool\NetTestRegimentation.SourceGenerator.DotNetTool.csproj" />
     <ProjectReference Include="..\NetTestRegimentation.XUnit\NetTestRegimentation.XUnit.csproj" />
   </ItemGroup>

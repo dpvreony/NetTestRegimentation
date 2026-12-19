@@ -17,6 +17,8 @@ namespace NetTestRegimentation.XUnit.Logging
     {
         private readonly Dictionary<string, LogLevel> _logLevels = new();
         private readonly Queue<LogEntry> _logEntries = new();
+        private bool _bufferFinalized;
+        private bool _continuousIntegrationMode;
         private int _logEntriesWritten;
 
         /// <summary>
@@ -45,6 +47,11 @@ namespace NetTestRegimentation.XUnit.Logging
             };
 
             configure?.Invoke(Options);
+
+            if (ContinuousIntegrationConfiguration.IsEnabled)
+            {
+                BeginBuffering();
+            }
         }
 
         /// <summary>
@@ -111,6 +118,8 @@ namespace NetTestRegimentation.XUnit.Logging
             {
                 _logEntries.Clear();
                 _logLevels.Clear();
+                _bufferFinalized = false;
+                _continuousIntegrationMode = false;
                 _ = Interlocked.Exchange(ref _logEntriesWritten, 0);
             }
         }
@@ -162,6 +171,74 @@ namespace NetTestRegimentation.XUnit.Logging
             SetLogLevel(nameof(T), minLogLevel);
         }
 
+        /// <summary>
+        /// Begins buffering log entries for the current test execution.
+        /// </summary>
+        public void BeginBuffering()
+        {
+            lock (_logEntries)
+            {
+                _logEntries.Clear();
+                _logEntriesWritten = 0;
+                _continuousIntegrationMode = true;
+                _bufferFinalized = false;
+            }
+        }
+
+        /// <summary>
+        /// Discards buffered log entries and prevents further buffering writes.
+        /// </summary>
+        public void DiscardBufferedEntries()
+        {
+            lock (_logEntries)
+            {
+                if (_bufferFinalized)
+                {
+                    return;
+                }
+
+                _logEntries.Clear();
+                _bufferFinalized = true;
+            }
+        }
+
+        /// <summary>
+        /// Flushes buffered entries exactly once to an xUnit output helper.
+        /// </summary>
+        /// <param name="output">The xUnit test output helper.</param>
+        /// <param name="failureMessage">A message identifying why the buffer is being flushed.</param>
+        public void FlushBufferedEntries(ITestOutputHelper output, string failureMessage)
+        {
+            if (output == null)
+            {
+                throw new ArgumentNullException(nameof(output));
+            }
+
+            if (string.IsNullOrEmpty(failureMessage))
+            {
+                throw new ArgumentException("Failure message cannot be null or empty.", nameof(failureMessage));
+            }
+
+            LogEntry[] entries;
+            lock (_logEntries)
+            {
+                if (_bufferFinalized)
+                {
+                    return;
+                }
+
+                entries = _logEntries.ToArray();
+                _logEntries.Clear();
+                _bufferFinalized = true;
+            }
+
+            output.WriteLine(failureMessage);
+            foreach (var entry in entries)
+            {
+                output.WriteLine(entry.ToString(false));
+            }
+        }
+
         /// <inheritdoc/>
         public void Dispose()
         {
@@ -173,30 +250,40 @@ namespace NetTestRegimentation.XUnit.Logging
             {
                 _logEntries.Enqueue(logEntry);
 
+                if (_continuousIntegrationMode)
+                {
+                    if (_bufferFinalized)
+                    {
+                        _ = _logEntries.Dequeue();
+                    }
+
+                    return;
+                }
+
                 if (_logEntries.Count > Options.MaxLogEntriesToStore)
                 {
                     _ = _logEntries.Dequeue();
                 }
-            }
 
-            if (Options.WriteLogEntryFunc == null || _logEntriesWritten >= Options.MaxLogEntriesToWrite)
-            {
-                return;
-            }
+                if (Options.WriteLogEntryFunc == null || _logEntriesWritten >= Options.MaxLogEntriesToWrite)
+                {
+                    return;
+                }
 
 #pragma warning disable CA1031 // Do not catch general exception types
 #pragma warning disable RCS1075 // Avoid empty catch clause that catches System.Exception
-            try
-            {
-                Options.WriteLogEntry(logEntry);
-                _ = Interlocked.Increment(ref _logEntriesWritten);
-            }
-            catch (Exception)
-            {
-                // ignored
-            }
+                try
+                {
+                    Options.WriteLogEntry(logEntry);
+                    _ = Interlocked.Increment(ref _logEntriesWritten);
+                }
+                catch (Exception)
+                {
+                    // ignored
+                }
 #pragma warning restore RCS1075 // Avoid empty catch clause that catches System.Exception
 #pragma warning restore CA1031 // Do not catch general exception types
+            }
         }
     }
 }
