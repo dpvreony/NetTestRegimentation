@@ -306,6 +306,25 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
             return classDeclaration;
         }
 
+        private static bool IsWpfUiElement(INamedTypeSymbol namedTypeSymbol)
+        {
+            INamedTypeSymbol? type = namedTypeSymbol;
+            while (type != null)
+            {
+                if (type.MetadataName == "UIElement"
+                    && type.ContainingType == null
+                    && type.ContainingNamespace.ToDisplayString() == "System.Windows"
+                    && type.ContainingAssembly.Name == "PresentationCore")
+                {
+                    return true;
+                }
+
+                type = type.BaseType;
+            }
+
+            return false;
+        }
+
         private static string GetTypeIdentifierName(ITypeSymbol type)
         {
             if (type is IArrayTypeSymbol arrayType)
@@ -611,9 +630,7 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
             ClassDeclarationSyntax ctorDeclaration)
         {
             // Generate a theory method that forwards to EnsureThrowsArgumentNullException
-            var theoryAttr = SyntaxFactory.AttributeList(
-                SyntaxFactory.SingletonSeparatedList(
-                    SyntaxFactory.Attribute(SyntaxFactory.ParseName("global::Xunit.Theory"))));
+            AttributeListSyntax theoryAttr = GetTheoryAttribute(namedTypeSymbol);
 
             // Build the ClassData attribute pointing to the generated TheoryData type.
             var rootNamespace = namedTypeSymbol.ContainingAssembly.Name;
@@ -756,6 +773,17 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
             return ctorDeclaration;
         }
 
+        private static AttributeListSyntax GetTheoryAttribute(INamedTypeSymbol namedTypeSymbol)
+        {
+            var theoryAttributeName = IsWpfUiElement(namedTypeSymbol)
+                ? "global::Xunit.WpfTheory"
+                : "global::Xunit.Theory";
+            var theoryAttr = SyntaxFactory.AttributeList(
+                SyntaxFactory.SingletonSeparatedList(
+                    SyntaxFactory.Attribute(SyntaxFactory.ParseName(theoryAttributeName))));
+            return theoryAttr;
+        }
+
         private static ClassDeclarationSyntax GenerateGetClassInstanceMethod(
             ClassDeclarationSyntax ctorDeclaration,
             INamedTypeSymbol namedTypeSymbol,
@@ -835,9 +863,7 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
             ClassDeclarationSyntax ctorDeclaration,
             INamedTypeSymbol namedTypeSymbol)
         {
-            var factAttribute = SyntaxFactory.AttributeList(
-                SyntaxFactory.SingletonSeparatedList(
-                    SyntaxFactory.Attribute(SyntaxFactory.ParseName("global::Xunit.Fact"))));
+            AttributeListSyntax factAttribute = GetFactAttribute(namedTypeSymbol);
             var instanceDeclaration = SyntaxFactory.VariableDeclaration(SyntaxFactory.IdentifierName("var"))
                 .WithVariables(
                     SyntaxFactory.SingletonSeparatedList(
@@ -873,6 +899,17 @@ namespace NetTestRegimentation.SourceGenerator.DotNetTool.SourceGenerator
                 .WithBody(methodBody);
 
             return ctorDeclaration.AddMembers(method);
+        }
+
+        private static AttributeListSyntax GetFactAttribute(INamedTypeSymbol namedTypeSymbol)
+        {
+            var factAttributeName = IsWpfUiElement(namedTypeSymbol)
+                ? "global::Xunit.WpfFact"
+                : "global::Xunit.Fact";
+            var factAttribute = SyntaxFactory.AttributeList(
+                SyntaxFactory.SingletonSeparatedList(
+                    SyntaxFactory.Attribute(SyntaxFactory.ParseName(factAttributeName))));
+            return factAttribute;
         }
 
         private static ClassDeclarationSyntax AddThrowsNullReferenceExceptionTheoryDataClass(
